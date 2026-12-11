@@ -134,6 +134,7 @@ class Voice:
         self.state = "listening"
         self.started = self.last_audio = time.monotonic()
         self.hub.engine.flush()
+        self.hub.activity(force=True)
         self.hub.send("mic 1")
         self.hub.haptic(120)
         self.hub.event("Voice typing: listening")

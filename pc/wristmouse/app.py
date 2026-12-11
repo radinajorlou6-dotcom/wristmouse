@@ -246,6 +246,12 @@ class App:
         b = ttk.Frame(t)
         b.pack(fill="x", pady=8)
         ttk.Button(b, text="Allow through Windows Firewall", command=self._firewall).pack(side="left")
+        self._slider(t, "Watch turns off after (min)", "watch_idle_min", 0, 60, "{:.0f}", integer=True,
+                     help_text="The watch app switches itself off after this many minutes without clicks, "
+                               "scrolling or cursor movement, or without the laptop. 0 = never. "
+                               "Open the app on the watch to turn it back on.")
+        var, _changed = self.vars["watch_idle_min"]
+        var.trace_add("write", lambda *a: self.root.after(300, self._push_idle))
         self.auto = tk.BooleanVar(value=watchsetup.autostart_enabled())
         ttk.Checkbutton(t, text="Start WristMouse when Windows starts", variable=self.auto,
                         command=self._autostart).pack(anchor="w", pady=4)
@@ -363,6 +369,9 @@ class App:
         path = os.path.join(d, "motion-%s.txt" % datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
         n = self.core.hub.save_recording(path)
         messagebox.showinfo(APP_NAME, "Saved the last %d motion samples (~%d s) to:\n%s" % (n, n // 100, path))
+
+    def _push_idle(self):
+        self.core.call(self.core.hub.send_idle_setting)
 
     def _firewall(self):
         try:

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -95,7 +96,15 @@ class MainActivity : Activity() {
             val lines = mutableListOf(Status.wifi, Status.ble, mouse)
             if (Status.listening) lines += "🎤 Listening…"
             else if (!Status.micReady && Status.running) lines += "Voice: reopen app to enable"
-            status.text = if (Status.running) lines.joinToString("\n") else "Stopped"
+            val mins = Status.idleMinutes
+            if (mins > 0) {
+                val left = mins * 60_000L - (SystemClock.elapsedRealtime() - Status.lastActive)
+                val s = (left / 1000).coerceAtLeast(0)
+                lines += "Auto-off in %d:%02d (after $mins min unused)".format(s / 60, s % 60)
+            } else {
+                lines += "Auto-off: never"
+            }
+            status.text = if (Status.running) lines.joinToString("\n") else "Off. Tap Start to turn on"
             message.text = Status.message
             message.visibility = if (Status.message.isEmpty()) View.GONE else View.VISIBLE
             button.text = if (Status.running) "Stop" else "Start"
@@ -105,6 +114,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Status.lastActive = SystemClock.elapsedRealtime()   // looking at the app counts as using it
         handler.post(refresh)
     }
 

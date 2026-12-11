@@ -49,3 +49,9 @@ android {
         abortOnError = false
     }
 }
+
+dependencies {
+    // Ongoing Activity = the little WristMouse icon on the watch face while it's running
+    implementation("androidx.wear:wear-ongoing:1.0.0")
+    implementation("androidx.core:core:1.13.1")
+}

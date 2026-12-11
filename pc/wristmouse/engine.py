@@ -82,6 +82,7 @@ class Engine:
         self.capture_cb = None
         self.live_peak = 0.0                  # recent pinch strength, for the settings meter
         self.pinch_blocked = lambda: False    # hub sets this: True while the watch is vibrating
+        self.activity_px = 0.0                # cursor travel since the hub last checked (for idle-off)
         self.reset()
 
     # ------------------------------------------------------------------ state
@@ -299,6 +300,7 @@ class Engine:
 
     def _move(self, t, dx, dy):
         """Outputs that can smooth playback get the watch timestamp too."""
+        self.activity_px += abs(dx) + abs(dy)
         mv = getattr(self.out, "move_at", None)
         if mv is not None:
             mv(t, dx, dy)

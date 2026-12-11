@@ -38,7 +38,7 @@ Speech recognition runs **offline on the laptop** (Whisper). The model downloads
 2. Watch: **Settings → Developer options** → turn on **ADB debugging** and **Wireless debugging**. The watch and laptop must be on the same Wi-Fi.
 3. Laptop app → **Install on watch** tab. On the watch, open **Wireless debugging → Pair new device** and type the pairing IP:port + code. Then type the IP:port from the main Wireless debugging screen into **Connect address**, and click **Install**.
 
-The app opens on the watch with all permissions granted. After that it runs in the background, even with the screen off. It also restarts by itself after the watch reboots (open the app once after a reboot to re-enable voice).
+The app opens on the watch with all permissions granted. While it's on, a small WristMouse icon shows on the watch face, and it keeps running in the background with the screen off. It **never starts by itself**: open the app on the watch to turn it on. It turns itself off after 5 minutes without use (no clicks, scrolling or cursor movement, or no laptop connected). Change the time, or set 0 for never, on the laptop's **Connection** tab.
 
 ## Setting it up for your hand
 

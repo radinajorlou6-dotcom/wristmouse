@@ -12,6 +12,8 @@ Protocol (UTF-8 lines):
                 vib <ms>[,<pause>,<ms>...]     vibrate
                 msg <text>                     show text on the watch
                 state <on|off>                 mouse active state
+                act                            the user just used the mouse (restarts idle timer)
+                idle <minutes>                 watch turns itself off after this long unused (0 = never)
                 p                              keepalive
 """
 import asyncio
@@ -44,6 +46,7 @@ class Hub:
         self._rate_t = time.monotonic()
         self._rate_n = 0
         self._last_ping = 0.0
+        self._last_act = 0.0
         self.vib_until = 0.0
         self._feed_errors = 0
         self.recording = collections.deque(maxlen=12000)   # last ~2 min of raw motion
@@ -140,11 +143,24 @@ class Hub:
         elif line.startswith("HELLO"):
             self.watch_model = line[6:].strip()
             self.send("state " + ("on" if self.engine.active else "off"))
+            self.send_idle_setting()
         elif line.startswith("info "):
             self.event("Watch: " + line[5:])
 
     # ---------------------------------------------------------- engine events
+    def send_idle_setting(self):
+        self.send("idle %d" % int(self.cfg["watch_idle_min"]))
+
+    def activity(self, force=False):
+        """Tell the watch it's being used, so its idle auto-off timer restarts (max every 5 s)."""
+        now = time.monotonic()
+        if force or now - self._last_act >= 5.0:
+            self._last_act = now
+            self.send("act")
+
     def _on_engine(self, ev, **kw):
+        if ev != "lowered":
+            self.activity(force=True)
         if ev == "active":
             on = kw["active"]
             self.event("Mouse " + ("ON" if on else "PAUSED"))
@@ -187,6 +203,11 @@ class Hub:
     def tick(self):
         now = time.monotonic()
         self.voice.tick()
+        if self.engine.activity_px >= 40:   # the cursor is really being moved
+            self.engine.activity_px = 0.0
+            self.activity()
+        elif now - self._last_act >= 5.0:
+            self.engine.activity_px = 0.0     # forget small jitter
         if now - self._rate_t >= 1.0:
             self.rate = self._rate_n / (now - self._rate_t)
             self._rate_n = 0

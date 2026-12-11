@@ -1,7 +1,6 @@
 package com.radin.wristmouse
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,7 +17,10 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.os.SystemClock
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.wear.ongoing.OngoingActivity
 
 /** Shared status for the screen. Plain volatile fields; the UI just polls them. */
 object Status {
@@ -29,6 +31,8 @@ object Status {
     @Volatile var running = false
     @Volatile var micReady = false
     @Volatile var listening = false
+    @Volatile var idleMinutes = 5          // 0 = never turn off by itself
+    @Volatile var lastActive = 0L          // SystemClock.elapsedRealtime() of the last real use
 }
 
 /**
@@ -67,22 +71,23 @@ class WristService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            shutDown()
             return START_NOT_STICKY
         }
         val wantMic = intent?.getBooleanExtra(EXTRA_MIC, false) ?: false
         goForeground(wantMic || withMic)
+        Status.lastActive = SystemClock.elapsedRealtime()
         if (!started) {
             started = true
             startAll()
         }
-        return START_STICKY
+        // Only ever runs because you opened the app: if Android kills it, it stays off.
+        return START_NOT_STICKY
     }
 
     private fun goForeground(wantMic: Boolean) {
         val micOk = wantMic && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val n = buildNotification()
+        val n = buildNotification().build()
         try {
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             if (micOk) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -100,7 +105,7 @@ class WristService : Service() {
         Status.micReady = withMic
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(): NotificationCompat.Builder {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "WristMouse", NotificationManager.IMPORTANCE_LOW))
@@ -108,17 +113,52 @@ class WristService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("WristMouse")
             .setContentText("Controlling your laptop")
             .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
-            .build()
+        // Shows the WristMouse icon on the watch face (and in the recents/app launcher) while on;
+        // tapping it opens the app.
+        try {
+            OngoingActivity.Builder(applicationContext, NOTIF_ID, builder)
+                .setStaticIcon(R.drawable.ic_stat)
+                .setTouchIntent(open)
+                .build()
+                .apply(applicationContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "ongoing activity failed", e)
+        }
+        return builder
+    }
+
+    /** Turn off after [Status.idleMinutes] without real use (clicks, scrolls, moving the cursor,
+     *  voice), and also when no laptop has been connected for that long. */
+    private val idleCheck = object : Runnable {
+        override fun run() {
+            val mins = Status.idleMinutes
+            if (mins > 0 && SystemClock.elapsedRealtime() - Status.lastActive > mins * 60_000L) {
+                Log.i(TAG, "idle for $mins min, turning off")
+                vibrate("60,120,60")
+                shutDown()
+                return
+            }
+            main.postDelayed(this, 10_000)
+        }
+    }
+
+    private fun shutDown() {
+        main.removeCallbacks(idleCheck)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun startAll() {
         Status.running = true
+        Status.idleMinutes = getSharedPreferences("settings", MODE_PRIVATE).getInt("idle_min", 5)
+        main.postDelayed(idleCheck, 10_000)
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WristMouse:stream").apply {
             setReferenceCounted(false)
@@ -134,6 +174,7 @@ class WristService : Service() {
 
     override fun onDestroy() {
         Status.running = false
+        main.removeCallbacks(idleCheck)
         mic?.stop()
         if (started) {
             sensors.stop()
@@ -160,7 +201,15 @@ class WristService : Service() {
     private fun handle(line: String) {
         when {
             line == "p" -> {}
-            line == "mic 1" -> startMic()
+            line == "act" -> Status.lastActive = SystemClock.elapsedRealtime()
+            line.startsWith("idle ") -> line.substring(5).trim().toIntOrNull()?.let { m ->
+                Status.idleMinutes = m.coerceIn(0, 240)
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("idle_min", Status.idleMinutes).apply()
+            }
+            line == "mic 1" -> {
+                Status.lastActive = SystemClock.elapsedRealtime()
+                startMic()
+            }
             line == "mic 0" -> stopMic()
             line.startsWith("vib ") -> vibrate(line.substring(4))
             line.startsWith("msg ") -> Status.message = line.substring(4)

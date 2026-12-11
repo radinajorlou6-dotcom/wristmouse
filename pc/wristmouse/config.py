@@ -7,7 +7,7 @@ import sys
 import threading
 
 APP_NAME = "WristMouse"
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 log = logging.getLogger("wristmouse")
 
@@ -70,6 +70,7 @@ DEFAULTS = {
     "voice_min_level": 500,
     # misc
     "haptics": True,
+    "watch_idle_min": 5,           # watch app turns itself off after this long unused (0 = never)
     "overlay": "cursor",           # cursor | corner | off
     "smooth_cursor": True,
     "watch_adb_address": "",

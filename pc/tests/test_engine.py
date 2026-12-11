@@ -576,3 +576,50 @@ def test_table_double_pinch_then_slide_drags():
     assert eng.dragging and len(out.of("press")) == 1 and out.x > 100
     s.pinch(); s.rest(600); s.feed(eng)
     assert not eng.dragging and out.of("click") == []
+
+
+def test_hub_idle_setting_and_activity_messages():
+    import time as _t
+    from wristmouse.hub import Hub
+
+    cfg = Config(persist=False)
+    cfg["haptics"] = False
+    cfg["watch_idle_min"] = 7
+    hub = Hub(cfg, DryOutput())
+
+    class L:
+        kind = "t"
+        def __init__(self):
+            self.sent = []
+        def send(self, line):
+            self.sent.append(line)
+
+    link = L()
+    hub.link_up(link)
+    hub.on_line(link, "HELLO 1 test watch")
+    assert "idle 7" in link.sent
+    # a click is real use -> "act"
+    s = Synth()
+    s.rest(500); s.pinch(); s.rest(600)
+    for line in s.lines():
+        hub.on_line(link, line)
+    assert link.sent.count("act") == 1
+    # moving the cursor is use too, but throttled to one message per 5 s
+    hub._last_act = _t.monotonic() - 10
+    s.rotate(2, -1.5, 300); s.rest(100)
+    for line in s.lines():
+        hub.on_line(link, line)
+    hub.tick()
+    assert link.sent.count("act") == 2
+    s.rotate(2, -1.5, 300)
+    for line in s.lines():
+        hub.on_line(link, line)
+    hub.tick()
+    assert link.sent.count("act") == 2
+    # resting still is not use
+    hub._last_act = _t.monotonic() - 10
+    s.rest(2000)
+    for line in s.lines():
+        hub.on_line(link, line)
+    hub.tick()
+    assert link.sent.count("act") == 2

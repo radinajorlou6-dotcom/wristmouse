@@ -69,6 +69,11 @@ def install(pair_addr, pair_code, connect_addr, log_fn):
     if "connected to" not in out:
         raise RuntimeError("Couldn't connect to %s. Make sure the watch and laptop are on the same Wi-Fi." % connect_addr)
     code, out = _run([adb, "-s", connect_addr, "install", "-r", "-g", apk], log_fn, timeout=240)
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out or "signatures do not match" in out:
+        # the app on the watch was signed with a different key: remove it and install fresh
+        log_fn("The watch has an older copy signed with a different key. Removing it first…")
+        _run([adb, "-s", connect_addr, "uninstall", PACKAGE], log_fn)
+        code, out = _run([adb, "-s", connect_addr, "install", "-r", "-g", apk], log_fn, timeout=240)
     if "Success" not in out:
         raise RuntimeError("Install failed (see log above).")
     post_install(adb, connect_addr, log_fn)
